@@ -103,111 +103,115 @@ app.get("/authorize", (req, res) => {
   return res.type("html").send(renderLoginPage(requestId));
 });
 
-// app.post("/login", (req, res) => {
-//   cleanExpiredEntries();
+app.post("/login", (req, res) => {
+  cleanExpiredEntries();
 
-//   const requestId = stringParam(req.body.request_id);
-//   const authorizationRequest = authorizationRequests.get(requestId);
-//   if (!authorizationRequest) {
-//     return res.status(400).send("Authorization request expired or not found.");
-//   }
+  const requestId = stringParam(req.body.request_id);
+  const authorizationRequest = authorizationRequests.get(requestId);
+  if (!authorizationRequest) {
+    return res.status(400).send("Authorization request expired or not found.");
+  }
 
-//   if (
-//     stringParam(req.body.username) !== DEMO_USER.username ||
-//     stringParam(req.body.password) !== DEMO_USER.password
-//   ) {
-//     res.set("Cache-Control", "no-store");
-//     return res
-//       .status(401)
-//       .type("html")
-//       .send(renderLoginPage(requestId, true));
-//   }
+  if (
+    stringParam(req.body.username) !== DEMO_USER.username ||
+    stringParam(req.body.password) !== DEMO_USER.password
+  ) {
+    res.set("Cache-Control", "no-store");
+    return res
+      .status(401)
+      .type("html")
+      .send(renderLoginPage(requestId, true));
+  }
 
-//   authorizationRequests.delete(requestId);
-//   const code = randomId();
-//   authorizationCodes.set(code, {
-//     ...authorizationRequest,
-//     userId: DEMO_USER.sub,
-//     expiresAt: Date.now() + CODE_LIFETIME_MS,
-//   });
+  authorizationRequests.delete(requestId);
+  const code = randomId();
+  authorizationCodes.set(code, {
+    ...authorizationRequest,
+    userId: DEMO_USER.sub,
+    expiresAt: Date.now() + CODE_LIFETIME_MS,
+  });
 
-//   const callback = new URL(authorizationRequest.redirectUri);
-//   callback.searchParams.set("code", code);
-//   callback.searchParams.set("state", authorizationRequest.state);
-//   res.set("Cache-Control", "no-store");
-//   res.set("Pragma", "no-cache");
-//   return res.redirect(callback.toString());
-// });
+  console.log(authorizationCodes)
 
-// app.post("/token", async (req, res) => {
-//   cleanExpiredEntries();
+  const callback = new URL(authorizationRequest.redirectUri);
+  callback.searchParams.set("code", code);
+  callback.searchParams.set("state", authorizationRequest.state);
+  res.set("Cache-Control", "no-store");
+  res.set("Pragma", "no-cache");
+  return res.redirect(callback.toString());
+});
 
-//   const grantType = stringParam(req.body.grant_type);
-//   const code = stringParam(req.body.code);
-//   const clientId = stringParam(req.body.client_id);
-//   const redirectUri = stringParam(req.body.redirect_uri);
-//   const codeVerifier = stringParam(req.body.code_verifier);
+app.post("/token", async (req, res) => {
+  cleanExpiredEntries();
 
-//   if (grantType !== "authorization_code") {
-//     return sendOAuthError(res, 400, "unsupported_grant_type", "Use authorization_code.");
-//   }
+  const grantType = stringParam(req.body.grant_type);
+  const code = stringParam(req.body.code);
+  const clientId = stringParam(req.body.client_id);
+  const redirectUri = stringParam(req.body.redirect_uri);
+  const codeVerifier = stringParam(req.body.code_verifier);
 
-//   const authorizationCode = authorizationCodes.get(code);
-//   if (authorizationCode) authorizationCodes.delete(code);
+  if (grantType !== "authorization_code") {
+    return sendOAuthError(res, 400, "unsupported_grant_type", "Use authorization_code.");
+  }
 
-//   if (
-//     !authorizationCode ||
-//     authorizationCode.clientId !== clientId ||
-//     authorizationCode.redirectUri !== redirectUri
-//   ) {
-//     return sendOAuthError(res, 400, "invalid_grant", "Authorization code is invalid.");
-//   }
+  const authorizationCode = authorizationCodes.get(code);
+  if (authorizationCode) authorizationCodes.delete(code);
 
-//   if (!/^[A-Za-z0-9\-._~]{43,128}$/.test(codeVerifier)) {
-//     return sendOAuthError(res, 400, "invalid_grant", "PKCE verification failed.");
-//   }
+  if (
+    !authorizationCode ||
+    authorizationCode.clientId !== clientId ||
+    authorizationCode.redirectUri !== redirectUri
+  ) {
+    return sendOAuthError(res, 400, "invalid_grant", "Authorization code is invalid.");
+  }
 
-//   const verifierChallenge = createHash("sha256")
-//     .update(codeVerifier)
-//     .digest("base64url");
-//   if (verifierChallenge !== authorizationCode.codeChallenge) {
-//     return sendOAuthError(res, 400, "invalid_grant", "PKCE verification failed.");
-//   }
+  if (!/^[A-Za-z0-9\-._~]{43,128}$/.test(codeVerifier)) {
+    return sendOAuthError(res, 400, "invalid_grant", "PKCE verification failed.");
+  }
 
-//   const accessToken = await new SignJWT({ scope: authorizationCode.scope })
-//     .setProtectedHeader({ alg: "RS256", kid: KEY_ID, typ: "JWT" })
-//     .setIssuer(ISSUER)
-//     .setSubject(authorizationCode.userId)
-//     .setAudience(RESOURCE_AUDIENCE)
-//     .setIssuedAt()
-//     .setExpirationTime(`${ACCESS_TOKEN_LIFETIME_SECONDS}s`)
-//     .sign(privateKey);
+  const verifierChallenge = createHash("sha256")
+    .update(codeVerifier)
+    .digest("base64url");
+  if (verifierChallenge !== authorizationCode.codeChallenge) {
+    return sendOAuthError(res, 400, "invalid_grant", "PKCE verification failed.");
+  }
 
-//   res.set("Cache-Control", "no-store");
-//   res.set("Pragma", "no-cache");
-//   return res.json({
-//     access_token: accessToken,
-//     token_type: "Bearer",
-//     expires_in: ACCESS_TOKEN_LIFETIME_SECONDS,
-//     scope: authorizationCode.scope,
-//   });
-// });
+  const accessToken = await new SignJWT({ scope: authorizationCode.scope })
+    .setProtectedHeader({ alg: "RS256", kid: KEY_ID, typ: "JWT" })
+    .setIssuer(ISSUER)
+    .setSubject(authorizationCode.userId)
+    .setAudience(RESOURCE_AUDIENCE) // for which resource this token is
+    .setIssuedAt()
+    .setExpirationTime(`${ACCESS_TOKEN_LIFETIME_SECONDS}s`)
+    .sign(privateKey);
 
-// app.get("/.well-known/jwks.json", async (req, res) => {
-//   const publicJwk = await exportJWK(publicKey);
-//   publicJwk.kid = KEY_ID;
-//   publicJwk.alg = "RS256";
-//   publicJwk.use = "sig";
+  res.set("Cache-Control", "no-store");
+  res.set("Pragma", "no-cache");
 
-//   res.set("Cache-Control", "public, max-age=300");
-//   return res.json({ keys: [publicJwk] });
-// });
+  // missing a refresh token
+  return res.json({
+    access_token: accessToken,
+    token_type: "Bearer",
+    expires_in: ACCESS_TOKEN_LIFETIME_SECONDS,
+    scope: authorizationCode.scope,
+  });
+});
 
-// app.get("/", (req, res) => {
-//   res.type("text").send("Demo OAuth authorization server is running.");
-// });
+app.get("/.well-known/jwks.json", async (req, res) => {
+  const publicJwk = await exportJWK(publicKey);
+  publicJwk.kid = KEY_ID;
+  publicJwk.alg = "RS256";
+  publicJwk.use = "sig";
 
-// const { privateKey, publicKey } = await loadKeys();
+  res.set("Cache-Control", "public, max-age=300");
+  return res.json({ keys: [publicJwk] });
+});
+
+app.get("/", (req, res) => {
+  res.type("text").send("Demo OAuth authorization server is running.");
+});
+
+const { privateKey, publicKey } = await loadKeys();
 
 app.listen(PORT, () => {
   console.log(`Authorization server listening at ${ISSUER}`);
